@@ -52,15 +52,16 @@
       align-items: center;
       justify-content: space-between;
       gap: 8px;
-      padding: 6px 0;
+      padding: 7px 0;
       border-top: 1px solid #1e293b;
       font-size: 13px;
     }
     .pay-row:first-of-type { border-top: none; }
-    .pay-info { line-height: 1.4; color: #e2e8f0; }
+    .pay-info { line-height: 1.45; color: #e2e8f0; }
     .pay-num { color: #facc15; font-weight: 700; }
+    .pay-name { color: #94a3b8; font-size: 12px; }
     .copy-btn {
-      padding: 6px 10px;
+      padding: 6px 12px;
       border: none;
       border-radius: 8px;
       background: #2563eb;
@@ -99,10 +100,10 @@
       margin-bottom: 15px;
     }
     .upload-box input { display: none; }
-    .upload-box p { font-size: 14px; color: #38bdf8; }
+    .upload-box p { font-size: 14px; color: #38bdf8; word-break: break-word; }
     #preview {
       max-width: 100%;
-      max-height: 250px;
+      max-height: 260px;
       border-radius: 10px;
       margin-top: 12px;
       display: none;
@@ -127,7 +128,7 @@
       padding: 12px;
       border-radius: 10px;
       font-size: 14px;
-      line-height: 1.5;
+      line-height: 1.55;
       display: none;
     }
     .msg.ok { display: block; background: #14532d; color: #bbf7d0; border: 1px solid #22c55e; }
@@ -169,23 +170,20 @@
 
     const params = new URLSearchParams(window.location.search);
     const tgUser = tg?.initDataUnsafe?.user || {};
+    const botKey = params.get("bot") || "bot1";
     const userId = tgUser.id || params.get("uid") || "";
     const userName = [tgUser.first_name, tgUser.last_name].filter(Boolean).join(" ") || params.get("name") || "Customer";
     const username = tgUser.username || "";
     const preselectedPkg = params.get("pkg") || "";
 
     let selectedFile = null;
+    let isSubmitting = false;
 
     function copyText(num, btn) {
-      if (navigator.clipboard) {
-        navigator.clipboard.writeText(num);
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(num).catch(() => fallbackCopy(num));
       } else {
-        const ta = document.createElement("textarea");
-        ta.value = num;
-        document.body.appendChild(ta);
-        ta.select();
-        document.execCommand("copy");
-        document.body.removeChild(ta);
+        fallbackCopy(num);
       }
       const old = btn.textContent;
       btn.textContent = "Copied!";
@@ -194,6 +192,17 @@
         btn.textContent = old;
         btn.style.background = "#2563eb";
       }, 1500);
+    }
+
+    function fallbackCopy(num) {
+      const ta = document.createElement("textarea");
+      ta.value = num;
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand("copy");
+      document.body.removeChild(ta);
     }
 
     document.getElementById("slipInput").addEventListener("change", (e) => {
@@ -220,7 +229,7 @@
         const res = await fetch("/api/upload-config");
         const data = await res.json();
 
-        // Render payments
+        // ငွေလွှဲအကောင့်များ ပြသခြင်း
         const pays = data.payments || [];
         payList.innerHTML = "";
         if (!pays.length) {
@@ -232,13 +241,29 @@
 
             const info = document.createElement("div");
             info.className = "pay-info";
-            info.innerHTML = `<b>${p.type}</b> – <span class="pay-num">${p.number}</span><br><span style="color:#94a3b8;font-size:12px;">${p.name}</span>`;
+
+            const typeEl = document.createElement("b");
+            typeEl.textContent = p.type || "Payment";
+            const sepEl = document.createTextNode(" – ");
+            const numEl = document.createElement("span");
+            numEl.className = "pay-num";
+            numEl.textContent = p.number || "";
+            const brEl = document.createElement("br");
+            const nameEl = document.createElement("span");
+            nameEl.className = "pay-name";
+            nameEl.textContent = p.name || "";
+
+            info.appendChild(typeEl);
+            info.appendChild(sepEl);
+            info.appendChild(numEl);
+            info.appendChild(brEl);
+            info.appendChild(nameEl);
 
             const cBtn = document.createElement("button");
             cBtn.className = "copy-btn";
             cBtn.type = "button";
             cBtn.textContent = "Copy";
-            cBtn.onclick = () => copyText(p.number, cBtn);
+            cBtn.onclick = () => copyText(p.number || "", cBtn);
 
             row.appendChild(info);
             row.appendChild(cBtn);
@@ -246,23 +271,41 @@
           });
         }
 
-        // Bot open check
+        // Bot ပိတ်ထားခြင်း ရှိမရှိ စစ်ခြင်း
         if (!data.bot_open) {
           msgBox.className = "msg err";
           msgBox.textContent = "⚠️ လက်ရှိတွင် VIP Member လက်ခံခြင်း ခေတ္တယာယီပိတ်ထားပါသည်။";
           btn.disabled = true;
         }
 
-        // Render packages
+        // Package များ ထည့်သွင်းခြင်း
         select.innerHTML = "";
-        (data.packages || []).forEach(p => {
+        const pkgs = data.packages || [];
+        let firstOpenKey = "";
+        let hasPreselectedOpen = false;
+
+        pkgs.forEach(p => {
           const opt = document.createElement("option");
           opt.value = p.key;
           opt.textContent = p.open ? `${p.label} – ${p.price}` : `🔴 ${p.label} – ${p.price} (ယာယီပိတ်)`;
           opt.disabled = !p.open;
-          if (p.key === preselectedPkg && p.open) opt.selected = true;
+          if (p.open && !firstOpenKey) firstOpenKey = p.key;
+          if (p.key === preselectedPkg && p.open) {
+            opt.selected = true;
+            hasPreselectedOpen = true;
+          }
           select.appendChild(opt);
         });
+
+        if (!hasPreselectedOpen && firstOpenKey) {
+          select.value = firstOpenKey;
+        }
+
+        if (!firstOpenKey && data.bot_open) {
+          msgBox.className = "msg err";
+          msgBox.textContent = "⚠️ လက်ရှိတွင် ဖွင့်ထားသော Package မရှိသေးပါ။";
+          btn.disabled = true;
+        }
       } catch (e) {
         select.innerHTML = '<option value="1">1 Movie</option>';
         payList.textContent = "ငွေလွှဲအကောင့် ဆွဲယူမရပါ။";
@@ -270,10 +313,18 @@
     }
 
     async function submitSlip() {
+      if (isSubmitting) return;
+
       const msgBox = document.getElementById("msgBox");
       const btn = document.getElementById("submitBtn");
       const pkg = document.getElementById("pkgSelect").value;
       const note = document.getElementById("noteInput").value.trim();
+
+      if (!pkg) {
+        msgBox.className = "msg err";
+        msgBox.textContent = "⚠️ ဖွင့်ထားသော Package တစ်ခုကို ရွေးချယ်ပေးပါ။";
+        return;
+      }
 
       if (!selectedFile) {
         msgBox.className = "msg err";
@@ -281,12 +332,14 @@
         return;
       }
 
+      isSubmitting = true;
       btn.disabled = true;
       btn.textContent = "⏳ ပေးပို့နေပါသည်...";
       msgBox.className = "msg";
 
       const fd = new FormData();
       fd.append("user_id", userId);
+      fd.append("bot_key", botKey);
       fd.append("user_name", userName);
       fd.append("username", username);
       fd.append("package", pkg);
@@ -305,12 +358,14 @@
         } else {
           msgBox.className = "msg err";
           msgBox.textContent = "❌ " + (data.error || "ပေးပို့မရပါ။");
+          isSubmitting = false;
           btn.disabled = false;
           btn.textContent = "✅ ပြေစာ ပေးပို့မည်";
         }
       } catch (e) {
         msgBox.className = "msg err";
         msgBox.textContent = "❌ Network အဆင်မပြေပါ။ ပြန်လည်ကြိုးစားပေးပါ။";
+        isSubmitting = false;
         btn.disabled = false;
         btn.textContent = "✅ ပြေစာ ပေးပို့မည်";
       }
