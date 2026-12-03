@@ -138,14 +138,14 @@
 <body>
   <div class="container">
     <h1>🧾 ငွေလွှဲပြေစာ ပို့ရန်</h1>
-    <p class="sub">Package ရွေးချယ်ပြီး ငွေလွှဲပြေစာပုံကို ထည့်ပေးပါ</p>
+    <p class="sub">Package သို့မဟုတ် Upgrade ရွေးချယ်ပြီး ပြေစာပုံထည့်ပေးပါ</p>
 
     <div class="pay-box" id="payBox">
       <div class="pay-title">💳 ငွေလွှဲရန် အကောင့်များ</div>
       <div id="payList" style="font-size:13px; color:#94a3b8;">ဆွဲယူနေပါသည်...</div>
     </div>
 
-    <label for="pkgSelect">🎬 Package ရွေးချယ်ပါ</label>
+    <label for="pkgSelect">🎬 Package / Upgrade ရွေးချယ်ပါ</label>
     <select id="pkgSelect">
       <option value="">ခဏစောင့်ပါ...</option>
     </select>
@@ -158,7 +158,7 @@
     </div>
 
     <label for="noteInput">📝 မှတ်ချက် (မထည့်လည်းရသည်)</label>
-    <textarea id="noteInput" rows="2" placeholder="ဥပမာ – 1 Movie ဝယ်ယူလိုသော ဇာတ်ကားနာမည်..."></textarea>
+    <textarea id="noteInput" rows="2" placeholder="ဥပမာ – 1 Movie ဝယ်ယူလိုသော ဇာတ်ကားနာမည် (သို့) Upgrade မှတ်ချက်..."></textarea>
 
     <button id="submitBtn" class="btn" onclick="submitSlip()">✅ ပြေစာ ပေးပို့မည်</button>
     <div id="msgBox" class="msg"></div>
@@ -226,10 +226,9 @@
       const btn = document.getElementById("submitBtn");
 
       try {
-        const res = await fetch("/api/upload-config");
+        const res = await fetch("/api/upload-config?bot=" + encodeURIComponent(botKey));
         const data = await res.json();
 
-        // ငွေလွှဲအကောင့်များ ပြသခြင်း
         const pays = data.payments || [];
         payList.innerHTML = "";
         if (!pays.length) {
@@ -271,18 +270,23 @@
           });
         }
 
-        // Bot ပိတ်ထားခြင်း ရှိမရှိ စစ်ခြင်း
         if (!data.bot_open) {
           msgBox.className = "msg err";
           msgBox.textContent = "⚠️ လက်ရှိတွင် VIP Member လက်ခံခြင်း ခေတ္တယာယီပိတ်ထားပါသည်။";
           btn.disabled = true;
         }
 
-        // Package များ ထည့်သွင်းခြင်း
         select.innerHTML = "";
         const pkgs = data.packages || [];
+        const stdGroup = document.createElement("optgroup");
+        stdGroup.label = "🎬 VIP Packages";
+        const upGroup = document.createElement("optgroup");
+        upGroup.label = "🔄 Member ဟောင်း Upgrade";
+
         let firstOpenKey = "";
         let hasPreselectedOpen = false;
+        let hasStd = false;
+        let hasUp = false;
 
         pkgs.forEach(p => {
           const opt = document.createElement("option");
@@ -294,8 +298,17 @@
             opt.selected = true;
             hasPreselectedOpen = true;
           }
-          select.appendChild(opt);
+          if (p.is_upgrade) {
+            upGroup.appendChild(opt);
+            hasUp = true;
+          } else {
+            stdGroup.appendChild(opt);
+            hasStd = true;
+          }
         });
+
+        if (hasStd) select.appendChild(stdGroup);
+        if (hasUp) select.appendChild(upGroup);
 
         if (!hasPreselectedOpen && firstOpenKey) {
           select.value = firstOpenKey;
