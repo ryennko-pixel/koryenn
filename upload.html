@@ -26,13 +26,17 @@
       font-size: 19px;
       text-align: center;
       color: #4ade80;
-      margin-bottom: 4px;
+      margin-bottom: 6px;
     }
-    .sub {
-      font-size: 13px;
-      text-align: center;
-      color: #94a3b8;
-      margin-bottom: 16px;
+    .warn-banner {
+      background: #422006;
+      border: 1px solid #eab308;
+      color: #fef08a;
+      border-radius: 10px;
+      padding: 10px 12px;
+      font-size: 12.5px;
+      line-height: 1.5;
+      margin-bottom: 14px;
     }
     .pay-box {
       background: #0f172a;
@@ -187,14 +191,16 @@
 <body>
   <div class="container">
     <h1>🧾 ငွေလွှဲပြေစာ ပို့ရန်</h1>
-    <p class="sub">Package သို့မဟုတ် Upgrade ရွေးချယ်ပြီး ပြေစာပုံထည့်ပေးပါ</p>
+    <div class="warn-banner">
+      ⚠️ <b>သတိပေးချက်:</b> မန်ဘာအသစ်ဝင်သူဖြစ်စေ၊ <b>သက်တမ်းတိုး / Upgrade</b> လုပ်သူဖြစ်စေ ငွေလွှဲပြေစာကို ဤနေရာတွင်သာ Package ရွေး၍ မဖြစ်မနေ ထည့်ပေးပါ။
+    </div>
 
     <div class="pay-box" id="payBox">
       <div class="pay-title">💳 ငွေလွှဲရန် အကောင့်များ</div>
       <div id="payList" style="font-size:13px; color:#94a3b8;">ဆွဲယူနေပါသည်...</div>
     </div>
 
-    <label for="pkgSelect">🎬 Package / Upgrade ရွေးချယ်ပါ</label>
+    <label for="pkgSelect">🎬 Package / သက်တမ်းတိုး (Upgrade) ရွေးချယ်ပါ</label>
     <select id="pkgSelect" onchange="onPackageChange()">
       <option value="">ခဏစောင့်ပါ...</option>
     </select>
@@ -222,7 +228,7 @@
     </div>
 
     <label for="noteInput">📝 မှတ်ချက် (မထည့်လည်းရသည်)</label>
-    <textarea id="noteInput" rows="2" placeholder="ဥပမာ – ဝယ်ယူလိုသော ဇာတ်ကားနာမည်များ (သို့) Upgrade မှတ်ချက်..."></textarea>
+    <textarea id="noteInput" rows="2" placeholder="ဥပမာ – ဝယ်ယူလိုသော ဇာတ်ကားနာမည်များ (သို့) သက်တမ်းတိုး မှတ်ချက်..."></textarea>
 
     <button id="submitBtn" class="btn" onclick="submitSlip()">✅ ပြေစာ ပေးပို့မည်</button>
     <div id="msgBox" class="msg"></div>
@@ -393,7 +399,7 @@
         const stdGroup = document.createElement("optgroup");
         stdGroup.label = "🎬 VIP Packages";
         const upGroup = document.createElement("optgroup");
-        upGroup.label = "🔄 Member ဟောင်း Upgrade";
+        upGroup.label = "🔄 Member ဟောင်း သက်တမ်းတိုး / Upgrade";
 
         let firstOpenKey = "";
         let hasPreselectedOpen = false;
