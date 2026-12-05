@@ -19,7 +19,7 @@ from telegram import (
     Update,
 )
 from telegram.constants import ParseMode
-from telegram.error import BadRequest, Forbidden, TelegramError
+from telegram.error import BadRequest
 from telegram.ext import (
     Application,
     CallbackQueryHandler,
@@ -41,18 +41,28 @@ logger = logging.getLogger("VIPBot")
 
 MMT = timezone(timedelta(hours=6, minutes=30))
 
-BOT_TOKEN = os.getenv("BOT_TOKEN", "").strip()
-# Optional: comma-separated tokens of your other bots for live cross-bot sync
+# BOT_TOKEN, BOT_TOKEN_1, BOT_TOKEN_2, BOT_TOKEN_3 ဘယ်နာမည်နဲ့ထည့်ထားထား အလိုအလျောက် ဖတ်မည်
+BOT_TOKEN = (
+    os.getenv("BOT_TOKEN")
+    or os.getenv("BOT_TOKEN_1")
+    or os.getenv("BOT_TOKEN_2")
+    or os.getenv("BOT_TOKEN_3")
+    or ""
+).strip()
+
 SYNC_BOT_TOKENS = [
     t.strip() for t in os.getenv("SYNC_BOT_TOKENS", "").split(",") if t.strip()
 ]
+
+_raw_admins = (os.getenv("ADMIN_IDS") or os.getenv("ADMIN_ID") or "").strip()
 ADMIN_IDS = [
     int(x.strip())
-    for x in os.getenv("ADMIN_IDS", "").split(",")
+    for x in _raw_admins.split(",")
     if x.strip().lstrip("-").isdigit()
 ]
-DB_CHANNEL_ID = int(os.getenv("DB_CHANNEL_ID", "0") or "0")
-SLIP_ARCHIVE_CHANNEL_ID = int(os.getenv("SLIP_ARCHIVE_CHANNEL_ID", "0") or "0")
+
+DB_CHANNEL_ID = int((os.getenv("DB_CHANNEL_ID") or os.getenv("ARCHIVE_CHANNEL_ID") or "0").strip() or "0")
+SLIP_ARCHIVE_CHANNEL_ID = int((os.getenv("SLIP_ARCHIVE_CHANNEL_ID") or "0").strip() or "0")
 PORT = int(os.getenv("PORT", "10000"))
 
 LOCAL_DB_FILE = "kenbs_multi_db.json"
@@ -84,7 +94,7 @@ def esc(text: Any) -> str:
 
 
 # ==========================================
-# 2. COLORED BUTTON HELPER (Telegram Bot API style)
+# 2. COLORED BUTTON HELPER
 # ==========================================
 def styled_button(
     text: str,
@@ -124,11 +134,7 @@ def markup_to_raw_dict(markup: Optional[InlineKeyboardMarkup]) -> Optional[Dict[
         return None
     rows = []
     for row in markup.inline_keyboard:
-        r = []
-        for btn in row:
-            item = btn.to_dict()
-            rows_btn = dict(item)
-            r.append(rows_btn)
+        r = [btn.to_dict() for btn in row]
         rows.append(r)
     return {"inline_keyboard": rows}
 
@@ -277,10 +283,10 @@ def default_db() -> Dict[str, Any]:
                 "links": [],
             },
         ],
-        "payments": {},       # pay_id -> payment dict
-        "slip_hashes": {},    # sha256 -> pay_id
-        "join_requests": {},  # "{chat_id}_{user_id}" -> join request dict
-        "users": {},          # str(user_id) -> basic user info
+        "payments": {},
+        "slip_hashes": {},
+        "join_requests": {},
+        "users": {},
         "meta": {"last_db_msg_id": 0},
     }
 
@@ -382,7 +388,6 @@ DB = ChannelDB()
 # 4. CROSS-BOT SYNC HELPER
 # ==========================================
 def get_all_sync_tokens() -> Dict[str, str]:
-    """Map bot_id (str) -> token for current bot + SYNC_BOT_TOKENS."""
     tokens: Dict[str, str] = {}
     for tok in [BOT_TOKEN] + SYNC_BOT_TOKENS:
         if tok and ":" in tok:
@@ -420,11 +425,6 @@ async def edit_message_via_token(
 # 5. CORE LOGIC: LEGACY CHECK + STATUS CALCULATION
 # ==========================================
 async def check_user_legacy_vip_groups(bot, user_id: int) -> Tuple[List[str], int]:
-    """
-    Returns (joined_labels, legacy_value_ks).
-    Checks P.1 (5,000), P.2 (6,000), P.3 (8,000).
-    Highest joined tier determines legacy value.
-    """
     vip_groups = DB.data.get("vip_groups", {})
     joined_keys: List[str] = []
 
@@ -470,14 +470,6 @@ async def evaluate_join_request(
     target_chat_id: int,
     user_id: int,
 ) -> Dict[str, Any]:
-    """
-    Evaluates all 5 scenarios:
-    1. No payment + not legacy -> Red: ငွေမလွှဲရသေးပါ (0 Ks)
-    2. New member paid VIP package in Bot -> Green: ငွေလွှဲပြီး: X Ks (no double counting!)
-    3. Legacy member (P.1/P.2/P.3) + 0 new paid -> Red: အသစ်မလွှဲရသေး (0 Ks) | ဟောင်း Y Ks
-    4. Legacy member + new Upgrade/Bot paid -> Green: ဟောင်း Y + အသစ် X = Total Ks
-    5. 1 Movie channel (not P.1/P.2/P.3) -> Only checks Bot payment (1,000 / 2,000 Ks), never mixes legacy 5,000 Ks
-    """
     vip_ids = get_vip_group_ids()
     is_1movie_channel = (len(vip_ids) > 0 and target_chat_id not in vip_ids)
 
@@ -510,9 +502,7 @@ async def evaluate_join_request(
 
     legacy_str = ", ".join(legacy_labels) if legacy_labels else "မရှိပါ"
 
-    # Build result per scenario
     if is_1movie_channel:
-        # Scenario 5: 1 Movie channel
         if approved_1movie:
             amt = int(last_1movie.get("amount", 0))
             cnt = len(approved_1movie)
@@ -564,9 +554,7 @@ async def evaluate_join_request(
             "popup": popup,
         }
 
-    # VIP Channels (P.1 / P.2 / P.3 or unconfigured VIP groups)
     if has_full_vip_pkg:
-        # Scenario 2: New Member bought VIP package via Bot -> Do NOT double-count legacy
         paid = total_vip_and_upgrade if total_vip_and_upgrade > 0 else total_bot_paid
         btn_text = f"🟢 ငွေလွှဲပြီး: {fmt_ks(paid)}"
         btn_style = "success"
@@ -581,7 +569,6 @@ async def evaluate_join_request(
             f"• (Bot မှ ဝယ်ပြီးသားမို့ ဟောင်းငွေ ထပ်မပေါင်းပါ)"
         )
     elif legacy_val > 0 and total_bot_paid == 0:
-        # Scenario 3: Legacy Member + NO new Bot payment -> RED button!
         btn_text = f"🔴 အသစ်မလွှဲရသေး (0 Ks) | ဟောင်း {legacy_val:,}"
         btn_style = "danger"
         pend_note = " (ပြေစာ Pending ရှိ)" if pending else ""
@@ -597,7 +584,6 @@ async def evaluate_join_request(
             f"⚠️ အသစ်ငွေမလွှဲရသေးပါ"
         )
     elif legacy_val > 0 and total_bot_paid > 0:
-        # Scenario 4: Legacy Member + New Upgrade/Bot payment -> GREEN combined!
         new_paid = total_vip_and_upgrade if total_vip_and_upgrade > 0 else total_bot_paid
         total_combined = legacy_val + new_paid
         btn_text = f"🟢 ဟောင်း {legacy_val:,} + အသစ် {new_paid:,} = {fmt_ks(total_combined)}"
@@ -616,7 +602,6 @@ async def evaluate_join_request(
             f"• စုစုပေါင်း: {fmt_ks(total_combined)}"
         )
     elif total_bot_paid > 0:
-        # Paid via Bot (e.g. upgrade or 1movie) without being in legacy groups
         btn_text = f"🟢 ငွေလွှဲပြီး: {fmt_ks(total_bot_paid)}"
         btn_style = "success"
         detail_lines = [
@@ -629,7 +614,6 @@ async def evaluate_join_request(
             f"• Package: {last_approved.get('package_name', '')}"
         )
     else:
-        # Scenario 1: Totally unpaid
         btn_text = "🔴 ငွေမလွှဲရသေးပါ (0 Ks)"
         btn_style = "danger"
         pend_note = " (ပြေစာစစ်ဆေးဆဲ Pending ရှိ)" if pending else ""
@@ -720,7 +704,6 @@ async def sync_update_join_request_messages(
 
 
 async def refresh_pending_join_requests_for_user(bot, user_id: int) -> None:
-    """Called when Admin approves a payment slip -> live-flips Red button to Green!"""
     for req in DB.data.get("join_requests", {}).values():
         if int(req.get("user_id", 0)) == int(user_id) and req.get("status") == "pending":
             eval_res = await evaluate_join_request(bot, int(req["chat_id"]), int(user_id))
@@ -789,7 +772,6 @@ async def handle_jr_callback(update: Update, context: ContextTypes.DEFAULT_TYPE)
     await DB.load(context.bot, force=True)
     req = DB.data.get("join_requests", {}).get(req_key)
 
-    # Clicking the Green/Red status button -> ONLY show details popup!
     if action == "jr_st":
         eval_res = await evaluate_join_request(context.bot, chat_id, user_id)
         await query.answer(eval_res["popup"][:200], show_alert=True)
@@ -917,7 +899,6 @@ async def handle_slip_photo(update: Update, context: ContextTypes.DEFAULT_TYPE) 
     if not msg or not user:
         return
 
-    # Ignore if Admin is in an admin setup state
     if user.id in ADMIN_IDS and context.user_data.get("admin_state"):
         await handle_admin_input(update, context)
         return
@@ -1066,7 +1047,6 @@ async def handle_payment_callback(update: Update, context: ContextTypes.DEFAULT_
         DB.data["payments"][pay_id] = pay
         await DB.save(context.bot)
 
-        # Send links to customer
         pkg = next((p for p in DB.data.get("packages", []) if p["id"] == pay["package_id"]), None)
         links = pkg.get("links", []) if pkg else []
         link_rows = [[styled_button(f"🔗 VIP Channel ဝင်ရန် ({i+1})", url=lk, style="success")] for i, lk in enumerate(links)]
@@ -1086,7 +1066,6 @@ async def handle_payment_callback(update: Update, context: ContextTypes.DEFAULT_
         except Exception as e:
             logger.warning(f"Failed notifying customer {uid}: {e}")
 
-        # LIVE-UPDATE any pending Join Request cards (Red -> Green)!
         await refresh_pending_join_requests_for_user(context.bot, uid)
 
         status_suffix = f"\n\n✅ <b>Approved</b> by {admin_name} ({now_mmt_str()})"
@@ -1297,7 +1276,6 @@ async def handle_admin_input(update: Update, context: ContextTypes.DEFAULT_TYPE)
         gid = 0
         gtitle = ""
 
-        # PTB v21+ forward_origin (MessageOriginChannel)
         fwd_origin = getattr(msg, "forward_origin", None)
         if fwd_origin and getattr(fwd_origin, "chat", None):
             gid = fwd_origin.chat.id
@@ -1389,27 +1367,23 @@ async def post_init(app: Application) -> None:
 
 def main() -> None:
     if not BOT_TOKEN:
-        raise RuntimeError("BOT_TOKEN environment variable is missing!")
+        raise RuntimeError("BOT_TOKEN (or BOT_TOKEN_1/2/3) environment variable is missing!")
 
     threading.Thread(target=start_health_server, daemon=True).start()
 
     app = Application.builder().token(BOT_TOKEN).post_init(post_init).build()
 
-    # Commands
     app.add_handler(CommandHandler("start", cmd_start))
     app.add_handler(CommandHandler("admin", cmd_admin))
 
-    # Join Requests
     app.add_handler(ChatJoinRequestHandler(handle_chat_join_request))
 
-    # Callbacks
     app.add_handler(CallbackQueryHandler(handle_jr_callback, pattern=r"^jr_(ok|no|st):"))
     app.add_handler(CallbackQueryHandler(handle_payment_callback, pattern=r"^pay_(ok|no):"))
     app.add_handler(CallbackQueryHandler(handle_buy_callback, pattern=r"^buy:"))
     app.add_handler(CallbackQueryHandler(handle_back_home, pattern=r"^back_home$"))
     app.add_handler(CallbackQueryHandler(handle_admin_callback, pattern=r"^adm_"))
 
-    # Messages (Slips & Admin Inputs)
     app.add_handler(MessageHandler(filters.PHOTO | filters.Document.IMAGE, handle_slip_photo))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handle_admin_input))
 
